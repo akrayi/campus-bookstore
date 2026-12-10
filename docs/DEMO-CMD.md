@@ -176,3 +176,14 @@ For port 3000 use `docker compose ps` and `docker compose logs --tail=60`.
 For missing metrics allow two minutes, check /metrics through the internal API,
 and check Prometheus target health. For editor-only errors reload VS Code; the
 workspace associates Kubernetes manifests with the Kubernetes schema.
+
+## Docker commands stay blank
+
+A hanging `docker version` or `docker info` means the Docker connection must be recovered
+before deployment can proceed. Stop the stuck CLI with Ctrl+C in its terminal. Save work
+in any WSL session, quit Docker Desktop, run `wsl --shutdown`, and reopen Docker Desktop.
+This restarts WSL and its running applications without unregistering distributions.
+Check `docker version` and `kubectl --context docker-desktop get nodes` before retrying.
+The deployer now prints each readiness check and limits a Docker probe to 30 seconds,
+so an unresponsive engine produces a clear failure rather than waiting indefinitely.
+Use normal restart operations to preserve existing images and volumes.

@@ -45,12 +45,18 @@ rate limits are reached, optionally provide `GH_TOKEN` locally; never commit or 
 
 In repository Settings > Actions > Runners, register a Windows x64 self-hosted runner on the
 laptop with label `campus-bookstore`. Follow GitHub's generated registration instructions.
-The account needs Docker Desktop Linux containers, kubectl, Python, Node/npm, Git and the
-Docker Desktop kubeconfig. Bootstrap the policy controller and resource metrics with
-`python scripts/setup_cluster.py`. Keep the runner online.
+The account needs Docker Desktop Linux containers, kubectl, Git and the Docker Desktop
+kubeconfig. The workflow installs Python, Node and Helm, checks engine/node readiness,
+prepares policy enforcement/resource metrics, deploys the application, and reconciles
+monitoring/logging. It then verifies checkout, security, metrics, logs, rolling restart
+and HPA scale-up. Keep the runner online.
 
-Add the repository Actions variable `ENABLE_LOCAL_DEPLOY=true`. For a first deployment,
-add the Actions secret `BOOKSTORE_POSTGRES_PASSWORD`; an existing database Secret is reused.
+Add the repository Actions variable `ENABLE_LOCAL_DEPLOY=true`. Optionally provide the
+Actions secret `BOOKSTORE_POSTGRES_PASSWORD` when supplying known initial credentials;
+an existing database Secret is always reused.
+For a brand-new database with no existing orders PVC, the deployer can generate a private
+password automatically. If a database volume exists without its Secret, restore its original
+password; deployment deliberately stops rather than guessing or replacing credentials.
 Push to master and show all three jobs succeeding for the same SHA. Only one laptop deployment
 method should run at a time. A skipped optional laptop job is not evidence of a laptop deployment.
 

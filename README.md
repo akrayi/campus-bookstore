@@ -116,7 +116,7 @@ python scripts/verify_demo.py --rolling --scaling
 scripts\start_demo.cmd
 ```
 
-The context should be `docker-desktop`. The setup installs a NetworkPolicy controller and resource metrics. Deployment builds the application images, creates or reuses the database Secret, validates the manifests against the API server, and waits for all four deployments. Existing database credentials and PVCs are preserved.
+The context should be `docker-desktop`. The setup installs a NetworkPolicy controller and resource metrics. Deployment builds the application images, creates or reuses the database Secret, validates the manifests against the API server, and waits for all four deployments. Existing database credentials and PVCs are preserved. A new empty orders database can receive a generated private password; existing volumes without credentials require the original password.
 
 The verification command creates one clearly named verification product and order, checks the saved PostgreSQL row, tests network restrictions and RBAC, verifies metrics and logs, performs an Order Service rolling restart, and observes HPA scaling. It saves its actual results in `output/verification.json`. Allow several minutes for monitoring and scaling.
 
@@ -154,7 +154,7 @@ The GitHub Actions workflow runs automatically on pushes and pull requests to `m
 1. **Build and test:** validate manifests, run unit tests, build Docker images, start isolated Compose services, and run integration, end-to-end and browser tests.
 2. **Deploy to Kubernetes:** after those tests pass, create a local Kind cluster on the GitHub runner and deploy commit-tagged images using the application's Kubernetes manifests.
 3. **Verify the deployment:** install monitoring and logging, then test real checkout, PostgreSQL persistence, RBAC, enforced NetworkPolicies, metrics, logs, a rolling restart and actual HPA scale-up. The verification report is saved as an Actions artifact.
-4. **Deploy to the laptop:** use the local watcher below, or configure the optional self-hosted Windows runner job described in [CI/CD setup](docs/CICD.md).
+4. **Deploy to the laptop:** use the local watcher below, or configure the self-hosted Windows runner job described in [CI/CD setup](docs/CICD.md). That job checks Docker/Kubernetes, installs its tooling, prepares cluster prerequisites, deploys the application and monitoring, and verifies the complete result.
 
 To deploy the exact successful remote commit to your prepared Docker Desktop cluster:
 

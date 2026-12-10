@@ -113,13 +113,13 @@ jobs:
           kubectl --context kind-campus-bookstore-ci -n kube-system logs -l k8s-app=kube-router --tail=60
 
   deploy-local:
-    # Never execute fork pull requests on a laptop runner. Opt in after registration.
+    # Only reviewed master push/manual runs can use the laptop runner.
     if: >-
       github.event_name != 'pull_request' && github.ref == 'refs/heads/master' &&
       vars.ENABLE_LOCAL_DEPLOY == 'true'
     needs: [build-and-test, kubernetes-deployment]
     runs-on: [self-hosted, Windows, X64, campus-bookstore]
-    timeout-minutes: 20
+    timeout-minutes: 30
     concurrency:
       group: bookstore-local-deployment
       cancel-in-progress: false
@@ -128,14 +128,36 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.17.3
+      - name: Check Docker Desktop and Kubernetes before changing workloads
+        shell: cmd
+        run: python scripts/deploy.py --preflight-only
+      - name: Prepare local NetworkPolicy enforcement and resource metrics
+        shell: cmd
+        run: python scripts/setup_cluster.py
       - name: Deploy tested commit to Docker Desktop Kubernetes
         shell: cmd
         env:
           POSTGRES_PASSWORD: ${{ secrets.BOOKSTORE_POSTGRES_PASSWORD }}
         run: python scripts/deploy.py --tag ${{ github.sha }}
-      - name: Verify networking, RBAC, availability and HPA
+      - name: Install or reconcile monitoring and centralized logging
         shell: cmd
-        run: python scripts/verify_cluster.py
-      - name: Test checkout and rolling update on the laptop
+        run: python scripts/setup_monitoring.py
+      - name: Verify the deployed application, policies, logs, rolling updates and scaling
         shell: cmd
-        run: python scripts/kubernetes_smoke.py --rolling
+        run: python scripts/verify_demo.py --rolling --scaling
+      - name: Save laptop verification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: laptop-verification
+          path: output/verification.json
+          if-no-files-found: warn
