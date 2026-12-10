@@ -34,8 +34,10 @@ jobs:
           npm ci --prefix tests
           npm exec --prefix tests -- playwright install --with-deps chromium
 
-      - name: Check Kubernetes manifests
-        run: npm run --prefix tests manifests
+      - name: Check Kubernetes manifests and Azure GitOps configuration
+        run: |
+          npm run --prefix tests manifests
+          npm run --prefix tests azure
 
       - name: Install service dependencies
         run: |
@@ -112,52 +114,78 @@ jobs:
           kubectl --context kind-campus-bookstore-ci -n campus-bookstore logs -l app=order-service --tail=60
           kubectl --context kind-campus-bookstore-ci -n kube-system logs -l k8s-app=kube-router --tail=60
 
-  deploy-local:
-    # Only reviewed master push/manual runs can use the laptop runner.
+  publish-azure:
     if: >-
       github.event_name != 'pull_request' && github.ref == 'refs/heads/master' &&
-      vars.ENABLE_LOCAL_DEPLOY == 'true'
+      vars.ENABLE_AZURE_DEPLOY == 'true'
     needs: [build-and-test, kubernetes-deployment]
-    runs-on: [self-hosted, Windows, X64, campus-bookstore]
-    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      id-token: write
     concurrency:
-      group: bookstore-local-deployment
+      group: bookstore-azure-release
       cancel-in-progress: false
+    env:
+      ACR_NAME: ${{ vars.AZURE_ACR_NAME }}
+      ISTIO_REVISION: ${{ vars.AKS_ISTIO_REVISION }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.14"
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-      - uses: azure/setup-helm@v4
-        with:
-          version: v3.17.3
-      - name: Check Docker Desktop and Kubernetes before changing workloads
-        shell: cmd
-        run: python scripts/deploy.py --preflight-only
-      - name: Prepare local NetworkPolicy enforcement and resource metrics
-        shell: cmd
-        run: python scripts/setup_cluster.py
-      - name: Deploy tested commit to Docker Desktop Kubernetes
-        shell: cmd
+      - name: Validate Azure configuration
         env:
-          POSTGRES_PASSWORD: ${{ secrets.BOOKSTORE_POSTGRES_PASSWORD }}
-        run: python scripts/deploy.py --tag ${{ github.sha }}
-      - name: Install or reconcile monitoring and centralized logging
-        shell: cmd
-        run: python scripts/setup_monitoring.py
-      - name: Verify the deployed application, policies, logs, rolling updates and scaling
-        shell: cmd
-        run: python scripts/verify_demo.py --rolling --scaling
-      - name: Save laptop verification evidence
-        if: always()
-        uses: actions/upload-artifact@v4
+          CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+        run: |
+          python - <<'PYCONFIG'
+          import os,re
+          for name in ('CLIENT_ID','TENANT_ID','SUBSCRIPTION_ID'):
+              if not re.fullmatch(r'[0-9a-fA-F-]{36}',os.environ.get(name,'')):
+                  raise SystemExit('Missing or invalid repository variable: '+name)
+          if not re.fullmatch(r'[a-z0-9]{5,50}',os.environ.get('ACR_NAME','')):
+              raise SystemExit('Set AZURE_ACR_NAME to the Basic registry name.')
+          if not re.fullmatch(r'asm-\d+-\d+',os.environ.get('ISTIO_REVISION','')):
+              raise SystemExit('Set AKS_ISTIO_REVISION from the actual AKS mesh revision.')
+          PYCONFIG
+      - name: Sign in to Azure using GitHub OIDC
+        uses: azure/login@v2
         with:
-          name: laptop-verification
-          path: output/verification.json
-          if-no-files-found: warn
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Build and publish immutable images to ACR
+        run: |
+          az acr login --name "$ACR_NAME"
+          docker build -f product-service/Dockerfile -t "$ACR_NAME.azurecr.io/product-service:$GITHUB_SHA" .
+          docker build -f order-service/Dockerfile -t "$ACR_NAME.azurecr.io/order-service:$GITHUB_SHA" .
+          docker build -f frontend/Dockerfile -t "$ACR_NAME.azurecr.io/storefront:$GITHUB_SHA" frontend
+          docker push "$ACR_NAME.azurecr.io/product-service:$GITHUB_SHA"
+          docker push "$ACR_NAME.azurecr.io/order-service:$GITHUB_SHA"
+          docker push "$ACR_NAME.azurecr.io/storefront:$GITHUB_SHA"
+      - name: Commit desired image versions for Argo CD
+        run: |
+          # Do not deploy an obsolete source if a newer source commit reached master.
+          git fetch origin master
+          if [ "$(git rev-parse origin/master)" != "$GITHUB_SHA" ]; then
+            echo "A newer master commit exists; its release will update GitOps."
+            exit 0
+          fi
+          npm ci --prefix tests
+          node scripts/render_azure.cjs --registry "$ACR_NAME.azurecr.io" --tag "$GITHUB_SHA" --revision "$ISTIO_REVISION"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add deploy/azure/app/application.yaml
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Deploy tested Azure images $GITHUB_SHA [skip ci]"
+          git push origin HEAD:master
+      - name: Explain the deployment handoff
+        run: |
+          echo 'Images published and desired state committed. Argo CD performs cluster deployment.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Confirm the campus-bookstore Argo CD Application is Synced and Healthy.' >> "$GITHUB_STEP_SUMMARY"

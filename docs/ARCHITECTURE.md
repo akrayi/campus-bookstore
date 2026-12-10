@@ -1,5 +1,13 @@
 # Campus Bookstore architecture
 
+The Azure deployment uses AKS with Argo CD and the managed Istio add-on. GitHub Actions
+publishes images to ACR and records the desired versions in Git. Argo CD applies those
+versions to AKS. Istio's external gateway routes customers to the nginx storefront, and
+meshed API clients use mutual TLS. Separate Azure disk PVCs preserve the catalog and orders.
+See [the Azure deployment guide](AZURE-DEPLOYMENT.md) for the exact configuration and limits.
+The Compose and Docker Desktop environments below remain optional development routes.
+
+
 Product Service owns the SQLite catalog. Order Service owns PostgreSQL orders and
 obtains product data through HTTP. Neither API reads the other's database.
 nginx serves the browser application and acts as a same-origin API gateway.

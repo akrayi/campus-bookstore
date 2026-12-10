@@ -46,13 +46,14 @@ Application pods do not mount Kubernetes API tokens. Credentials are not committ
 ## 7. Testing and CI/CD
 
 Show the Actions run for the presented commit: unit, integration and browser tests, followed
-by automated deployment to a local Kind cluster on the runner. Show its Kubernetes verification
-artifact. For the laptop, show the successful local watcher output and commit-tagged images,
-or the configured self-hosted deployment job. Explain the exact deployment route actually used.
+by deployment verification on a temporary Kind cluster. Then show publish-azure pushing
+immutable images to ACR and committing desired versions to Git. Show Argo CD on AKS moving
+the application to Synced and Healthy. The Azure route does not require a laptop runner.
+Show the Istio ingress gateway and actual mTLS telemetry between the meshed API clients.
 
 ## 8. Monitoring and centralized logging
 
-Use the Kubernetes website on port 3002 to generate traffic. In Grafana, show request rate,
+Use the Azure public bookstore address to generate traffic. In Grafana, show request rate,
 latency, pod CPU/memory, HPA replicas and logs. Prometheus scrapes both API /metrics endpoints.
 Alloy forwards application pod logs to Loki. Show real API targets UP and recent application logs.
 
@@ -82,7 +83,7 @@ be tested against a real cluster. Metrics and centralized logs explain distribut
 
 ## 12. Working application
 
-Use [DEMO-CMD.md](DEMO-CMD.md) to open the application and monitoring.
+Use [AZURE-DEPLOYMENT.md](AZURE-DEPLOYMENT.md) to open the application, Argo CD and monitoring.
 Demonstrate checkout, receipt persistence, security, scaling, monitoring and rolling updates.
 Authentication, notifications, payment processing and a multi-item cart are outside this
 implementation; the assignment lists example services and requires at least two functional services.

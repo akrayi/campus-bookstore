@@ -10,7 +10,7 @@ KUBE = ['kubectl', '--context', 'docker-desktop', '--request-timeout=20s', '-n',
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--context', default='docker-desktop',
-                        choices=['docker-desktop', 'kind-campus-bookstore-ci'])
+                        choices=['docker-desktop', 'kind-campus-bookstore-ci', 'campus-bookstore-azure'])
     args = parser.parse_args()
     KUBE[2] = args.context
     # Burn roughly 20% of one CPU core instead of saturating the laptop.
@@ -20,7 +20,7 @@ def main():
             ' while time.monotonic()-start<0.02: pass\n'
             ' time.sleep(max(0,0.1-(time.monotonic()-start)))')
     print('Generating bounded CPU load for 120 seconds. The HPA should scale above one replica.', flush=True)
-    load = subprocess.Popen([*KUBE, 'exec', 'deployment/order-service', '--', 'python', '-c', code])
+    load = subprocess.Popen([*KUBE, 'exec', 'deployment/order-service', '-c', 'order-service', '--', 'python', '-c', code])
     maximum = 1
     try:
         deadline = time.monotonic() + 300

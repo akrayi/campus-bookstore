@@ -1,5 +1,11 @@
 # Campus Bookstore
 
+**Azure deployment:** follow [the Azure run guide](docs/AZURE-DEPLOYMENT.md).
+The delivery path is **GitHub Actions → ACR → Git configuration → Argo CD → AKS**,
+with Istio ingress and service-to-service mutual TLS. The unused laptop deployment
+job has been removed; Docker Desktop is optional for local development.
+
+
 Campus Bookstore is a small online store built to show how a microservices application works from development through deployment. A customer can browse products, choose a quantity, check the price in Canadian dollars, place an order, and look up the saved receipt later.
 
 The project brings together two Python services, separate databases, a web interface, Docker, Kubernetes, automated testing, CI/CD, monitoring, and centralized logging. Everything can run locally. The application demonstrates ordering; it does not collect payments.
@@ -76,6 +82,7 @@ Docker packages the APIs and storefront into images. Docker Compose starts the a
 | Docker Desktop Kubernetes | http://localhost:3002 after port-forwarding | Full local demonstration with Kubernetes storage and monitoring |
 | Isolated Compose tests | http://localhost:3100 | Separate test network, ports and volumes |
 | Kind in GitHub Actions | Temporary runner-local cluster | Automated Kubernetes deployment and verification |
+| Azure AKS | Public IP through Istio ingress | Azure disks, Argo CD delivery, monitoring and logging |
 
 **Use the Kubernetes website on port 3002 when demonstrating monitoring.** The Compose application has separate data; its traffic is not collected by this Kubernetes monitoring setup.
 
@@ -149,28 +156,29 @@ Order Service is stateless and can have multiple replicas. Product Service uses 
 
 ## CI/CD: from a commit to a running application
 
-The GitHub Actions workflow runs automatically on pushes and pull requests to `master`.
+The GitHub Actions workflow runs on pushes and pull requests to `master`.
 
-1. **Build and test:** validate manifests, run unit tests, build Docker images, start isolated Compose services, and run integration, end-to-end and browser tests.
-2. **Deploy to Kubernetes:** after those tests pass, create a local Kind cluster on the GitHub runner and deploy commit-tagged images using the application's Kubernetes manifests.
-3. **Verify the deployment:** install monitoring and logging, then test real checkout, PostgreSQL persistence, RBAC, enforced NetworkPolicies, metrics, logs, a rolling restart and actual HPA scale-up. The verification report is saved as an Actions artifact.
-4. **Deploy to the laptop:** use the local watcher below, or configure the self-hosted Windows runner job described in [CI/CD setup](docs/CICD.md). That job checks Docker/Kubernetes, installs its tooling, prepares cluster prerequisites, deploys the application and monitoring, and verifies the complete result.
+1. **Build and test:** validate manifests, run unit tests, build Docker images, start isolated
+   Compose services, and run integration, end-to-end and browser tests.
+2. **Kubernetes verification:** deploy the base application into a temporary Kind cluster on
+   GitHub's runner. Check checkout, storage, security, monitoring, rolling restart and HPA.
+3. **Publish for Azure:** once Azure is configured, use GitHub OIDC to sign in with a managed
+   identity. Build and push immutable images to ACR, then commit their versions and the actual
+   Istio revision into `deploy/azure/app/application.yaml`.
+4. **Argo CD deployment:** Argo CD notices the desired configuration changed in Git and updates
+   the running application in AKS. Show **Synced** and **Healthy** as the deployment result.
 
-To deploy the exact successful remote commit to your prepared Docker Desktop cluster:
+The GitHub publishing identity can push to the specific registry; it does not receive cluster
+administrator access. Argo CD runs inside the cluster. No laptop runner or stored Azure client
+secret is needed for this Azure route. The publishing job is enabled after you create the Azure
+resources and configure the repository variables in [the Azure guide](docs/AZURE-DEPLOYMENT.md).
 
-```cmd
-python deploy_local.py --once
-```
+The initial Azure manifest has placeholder images. The first publishing run replaces them;
+the Argo CD bootstrap script refuses to activate those placeholders. Configuration being
+present in Git is not evidence that Azure has already been provisioned or tested.
 
-For ongoing automatic deployment, leave this running:
-
-```cmd
-python deploy_local.py
-```
-
-The watcher waits for the latest master push workflow to succeed, checks out that exact commit, builds images tagged with its SHA, deploys them and verifies the result. It records successful laptop deployment evidence in `output/deployment.json` only after verification passes. A failed deployment does not record success.
-
-The Kind cluster in GitHub is separate from the laptop cluster. Its successful job proves automated Kubernetes deployment on the runner; use the watcher output or self-hosted job to show laptop delivery.
+Local helper scripts remain available for optional local development, but automatic laptop
+deployment is no longer part of the workflow.
 
 ## Monitoring and centralized logs
 

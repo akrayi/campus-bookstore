@@ -1,0 +1,53 @@
+# AKS demo: monitoring runs in this cluster, with no separate managed Grafana service.
+alertmanager:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeEtcd:
+  enabled: false
+kubeProxy:
+  enabled: false
+defaultRules:
+  rules:
+    alertmanager: false
+    etcd: false
+    kubeControllerManager: false
+    kubeSchedulerAlerting: false
+    kubeSchedulerRecording: false
+    kubeProxy: false
+prometheus:
+  prometheusSpec:
+    retention: 1d
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        memory: 1Gi
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: managed-csi
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests:
+              storage: 8Gi
+grafana:
+  persistence:
+    enabled: true
+    storageClassName: managed-csi
+    size: 1Gi
+  sidecar:
+    datasources:
+      alertmanager:
+        enabled: false
+  additionalDataSources:
+    - name: Loki
+      uid: bookstore-loki
+      type: loki
+      access: proxy
+      url: http://bookstore-loki.monitoring.svc.cluster.local:3100
+      isDefault: false
+      editable: false

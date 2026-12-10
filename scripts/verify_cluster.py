@@ -15,9 +15,32 @@ def out(*args):
 
 
 def probe(deployment, host, port, allowed):
-    script = ("import socket,sys; s=socket.socket(); s.settimeout(4); "
-              f"result=s.connect_ex(('{host}',{port})); s.close(); "
-              f"print(result); sys.exit(0 if (result == 0) == {allowed!r} else 1)")
+    # Istio accepts an intercepted TCP connect locally even when the destination
+    # is blocked. Check a real protocol response instead of connect_ex alone.
+    script = f"""import socket,sys,http.client
+host={host!r}
+port={port!r}
+socket.getaddrinfo(host,port)
+reachable=False
+try:
+    if port == 5432:
+        import struct
+        with socket.create_connection((host,port),timeout=5) as conn:
+            conn.settimeout(5)
+            conn.sendall(struct.pack('!II',8,80877103))
+            reachable=conn.recv(1) in (b'S',b'N')
+    else:
+        conn=http.client.HTTPConnection(host,port,timeout=5)
+        try:
+            conn.request('GET','/health')
+            reachable=conn.getresponse().status == 200
+        finally:
+            conn.close()
+except (OSError,http.client.HTTPException):
+    reachable=False
+print('reachable' if reachable else 'blocked')
+sys.exit(0 if reachable == {allowed!r} else 1)
+"""
     out('exec', '-n', 'campus-bookstore', f'deployment/{deployment}', '-c', deployment,
         '--', 'python', '-c', script)
     print(f'PASS: {deployment} -> {host}:{port}: {"allowed" if allowed else "blocked"}')
@@ -26,7 +49,7 @@ def probe(deployment, host, port, allowed):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--context', default='docker-desktop',
-                        choices=['docker-desktop', 'kind-campus-bookstore-ci'])
+                        choices=['docker-desktop', 'kind-campus-bookstore-ci', 'campus-bookstore-azure'])
     args = parser.parse_args()
     KUBE[2] = args.context
     deployments = json.loads(out('get', 'deployments', '-n', 'campus-bookstore', '-o', 'json'))
@@ -39,6 +62,10 @@ def main():
                              '--', 'wget', '-q', '-O-', 'http://127.0.0.1:8080/api/products'))
     assert isinstance(catalog.get('products'), list)
     print('PASS: Kubernetes storefront proxies a real catalog response')
+    health = json.loads(out('exec', '-n', 'campus-bookstore', 'deployment/storefront', '-c', 'storefront',
+                            '--', 'wget', '-q', '-O-', 'http://order-service:5002/health'))
+    assert health['status'] == 'ok'
+    print('PASS: storefront reaches the healthy Order Service')
     assert out('auth', 'can-i', 'list', 'pods', '-n', 'campus-bookstore',
                '--as=system:serviceaccount:campus-bookstore:bookstore-reader') == 'yes'
     result = subprocess.run([*KUBE, 'auth', 'can-i', 'delete', 'pods', '-n', 'campus-bookstore',

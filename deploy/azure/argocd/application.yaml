@@ -1,0 +1,48 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: campus-bookstore
+  namespace: argocd
+spec:
+  description: Campus Bookstore application in the local AKS cluster
+  sourceRepos:
+    - https://github.com/akrayi/campus-bookstore.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: campus-bookstore
+  clusterResourceWhitelist:
+    - group: ''
+      kind: Namespace
+    - group: storage.k8s.io
+      kind: StorageClass
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: campus-bookstore
+  namespace: argocd
+spec:
+  project: campus-bookstore
+  source:
+    repoURL: https://github.com/akrayi/campus-bookstore.git
+    targetRevision: master
+    path: deploy/azure/app
+    directory:
+      include: application.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: campus-bookstore
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      name: order-service
+      jsonPointers:
+        - /spec/replicas
+        - /spec/template/metadata/annotations/kubectl.kubernetes.io~1restartedAt
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - RespectIgnoreDifferences=true

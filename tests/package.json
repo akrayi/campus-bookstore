@@ -3,7 +3,8 @@
   "private": true,
   "scripts": {
     "browser": "node storefront.spec.cjs",
-    "manifests": "node check_manifests.cjs"
+    "manifests": "node check_manifests.cjs",
+    "azure": "node check_azure.cjs"
   },
   "devDependencies": {
     "playwright": "1.65.1",

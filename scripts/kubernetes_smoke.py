@@ -88,7 +88,7 @@ def checkout(kube, rolling=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--context', default='docker-desktop',
-                        choices=['docker-desktop', 'kind-campus-bookstore-ci'])
+                        choices=['docker-desktop', 'kind-campus-bookstore-ci', 'campus-bookstore-azure'])
     parser.add_argument('--rolling', action='store_true')
     args = parser.parse_args()
     kube = ['kubectl', '--context', args.context, '--request-timeout=30s']

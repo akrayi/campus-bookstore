@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 KUBE = ['kubectl', '--context', 'docker-desktop', '--request-timeout=30s']
 
 
-def monitoring():
+def monitoring(require_mesh=False):
     with forwarded(KUBE, 'monitoring', 'bookstore-monitoring-kube-prometheus', 9090) as base:
         deadline = time.monotonic() + 150
         while True:
@@ -34,6 +34,18 @@ def monitoring():
         values = metrics.get('data', {}).get('result', [])
         if not values or float(values[0]['value'][1]) <= 0:
             raise RuntimeError('API request metrics are missing.')
+        if require_mesh:
+            deadline = time.monotonic() + 120
+            while True:
+                mesh = request(base, '/api/v1/query?' + urlencode({'query':
+                    'sum(istio_requests_total{connection_security_policy="mutual_tls",destination_service_namespace="campus-bookstore"})'}))
+                values = mesh.get('data', {}).get('result', [])
+                if values and float(values[0]['value'][1]) > 0:
+                    break
+                if time.monotonic() >= deadline:
+                    raise RuntimeError('No observed Istio mutual TLS requests. Check sidecars and the Envoy PodMonitor.')
+                time.sleep(5)
+            print('PASS: Istio telemetry confirms service requests used mutual TLS')
     with forwarded(KUBE, 'monitoring', 'bookstore-loki', 3100) as base:
         deadline = time.monotonic() + 120
         while True:
@@ -60,7 +72,7 @@ def monitoring():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--context', default='docker-desktop',
-                        choices=['docker-desktop', 'kind-campus-bookstore-ci'])
+                        choices=['docker-desktop', 'kind-campus-bookstore-ci', 'campus-bookstore-azure'])
     parser.add_argument('--rolling', action='store_true')
     parser.add_argument('--scaling', action='store_true', help='Observe actual HPA scale-up (up to five minutes).')
     args = parser.parse_args()
@@ -73,7 +85,7 @@ def main():
         subprocess.run([sys.executable, 'scripts/verify_cluster.py', '--context', args.context], cwd=ROOT, check=True)
         evidence['infrastructure_verified'] = True
         evidence['checkout'] = checkout(KUBE, args.rolling)
-        evidence['monitoring'] = monitoring()
+        evidence['monitoring'] = monitoring(require_mesh=args.context == 'campus-bookstore-azure')
         if args.scaling:
             subprocess.run([sys.executable, 'scripts/demo_scaling.py', '--context', args.context], cwd=ROOT, check=True)
             evidence['scaling_observed'] = True
@@ -81,6 +93,13 @@ def main():
             'get', 'deployments', '-o', 'json'], text=True))
         evidence['images'] = {d['metadata']['name']: [c['image'] for c in d['spec']['template']['spec']['containers']]
                               for d in workloads['items']}
+        if args.context == 'campus-bookstore-azure':
+            argo = json.loads(subprocess.check_output([*KUBE, '-n', 'argocd', 'get',
+                'application', 'campus-bookstore', '-o', 'json'], text=True))
+            assert argo['status']['sync']['status'] == 'Synced', 'Argo CD is not Synced'
+            assert argo['status']['health']['status'] == 'Healthy', 'Argo CD is not Healthy'
+            evidence['argocd'] = {'sync': 'Synced', 'health': 'Healthy'}
+            evidence['istio_mutual_tls_observed'] = True
         evidence['status'] = 'passed'
     except Exception as error:
         evidence['error'] = str(error)

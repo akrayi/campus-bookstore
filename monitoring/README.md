@@ -1,5 +1,8 @@
 # Local Kubernetes monitoring
 
+For the active Azure deployment, use [the Azure monitoring/setup guide](../docs/AZURE-DEPLOYMENT.md).
+The commands below describe the optional Docker Desktop environment.
+
 This setup monitors the Docker Desktop Kubernetes cluster. Start Docker Desktop
 with Kubernetes enabled. It does not collect logs from the separate Docker Compose
 demo. Run commands from the repository root in PowerShell.
