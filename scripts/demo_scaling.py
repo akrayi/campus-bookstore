@@ -1,4 +1,5 @@
 """Bounded CPU load to demonstrate the real Order Service HPA; no database writes."""
+import argparse
 import subprocess
 import time
 import json
@@ -7,6 +8,11 @@ KUBE = ['kubectl', '--context', 'docker-desktop', '--request-timeout=20s', '-n',
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--context', default='docker-desktop',
+                        choices=['docker-desktop', 'kind-campus-bookstore-ci'])
+    args = parser.parse_args()
+    KUBE[2] = args.context
     # Burn roughly 20% of one CPU core instead of saturating the laptop.
     code = ('import time\nend=time.monotonic()+120\n'
             'while time.monotonic()<end:\n'

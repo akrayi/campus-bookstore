@@ -33,6 +33,15 @@ class OrderServiceTests(unittest.TestCase):
         with patch.object(order_service, "urlopen", return_value=io.BytesIO(b"not JSON")):
             self.assertEqual(client.get("/quotes/1").status_code, 502)
 
+    def test_out_of_range_receipt_id_never_queries_database(self):
+        client = order_service.app.test_client()
+        with patch.object(order_service, 'connect_db') as connect:
+            for order_id in (0, 2**63, 10**100):
+                response = client.get(f'/orders/{order_id}')
+                self.assertEqual(response.status_code, 404)
+                self.assertIn('error', response.get_json())
+            connect.assert_not_called()
+
     def test_database_failure_returns_json(self):
         client = order_service.app.test_client()
         with patch.object(order_service, "connect_db", side_effect=order_service.psycopg.OperationalError("offline")):

@@ -161,6 +161,8 @@ def create_order():
 
 @app.get("/orders/<int:order_id>")
 def get_order(order_id):
+    if not 1 <= order_id <= 2**63 - 1:
+        return {"error": "Order not found."}, 404
     with connect_db() as conn:
         row = conn.execute(
             """

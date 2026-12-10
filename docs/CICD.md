@@ -1,49 +1,66 @@
-# Continuous integration and local deployment
+# Automated build, test and deployment
 
-GitHub-hosted CI runs on pushes and pull requests to master. It installs locked
-test dependencies, validates manifests, runs both API unit suites, builds the
-images, starts isolated Compose services, executes integration/end-to-end and
-browser tests, then removes only its test project. It never connects to the demo
-database. The observability unit tests also run in unittest discovery.
+Every push and pull request to master runs the complete pipeline in `.github/workflows/ci.yml`.
 
-## Direct deployment from GitHub Actions
+1. **build-and-test** installs locked dependencies, validates manifests, runs both API unit suites,
+   builds Docker images, starts isolated Compose services, and runs integration, end-to-end,
+   deployment-watcher regression and Playwright browser tests.
+2. **kubernetes-deployment** runs only after tests pass. It creates a disposable **local Kind cluster
+   inside the GitHub runner**, builds commit-tagged images, loads them into Kind, applies the
+   application's real Kubernetes manifests, and waits for all deployments. It installs the
+   NetworkPolicy controller, metrics-server, Prometheus, Grafana, Loki and Alloy. It verifies
+   real checkout and PostgreSQL persistence, allowed/denied network paths, RBAC, live API
+   metrics and centralized logs, a rolling restart, and actual HPA scale-up. Its JSON verification
+   report is downloadable as the `kubernetes-verification` Actions artifact.
+3. **deploy-local**, when explicitly configured, deploys the same tested commit to the student's
+   Docker Desktop cluster through a self-hosted Windows runner. It runs only for master push
+   or manual events, never pull requests. It depends on both preceding jobs.
 
-The deploy-local job depends on successful tests and only runs for master push
-or manual events when ENABLE_LOCAL_DEPLOY=true. It uses a self-hosted Windows
-runner labeled campus-bookstore. Pull requests never enter this laptop job.
-All cluster commands explicitly target docker-desktop. The exact tested commit
-is checked out, built into commit-tagged images, and deployed with scripts/deploy.py.
-The job then verifies availability, RBAC, policy enforcement and live HPA metrics.
-Deployments are serialized and failed rollouts fail the job.
+Kind in GitHub proves deployment automation on a real local Kubernetes cluster. It does not
+connect to the student's laptop. Use one of the following options to deploy the laptop too.
 
-Repository configuration is an external prerequisite, not something a YAML file
-can register automatically. In GitHub > repository > Settings > Actions > Runners,
-add a Windows x64 self-hosted runner on this laptop. Follow GitHub's generated
-download/registration commands, adding the campus-bookstore label. Keep its
-registration token private. The runner's account needs Docker, kubectl, Python
-and the existing Docker Desktop kubeconfig. Run the runner while demonstrating.
-Do not accept workflows from untrusted branches or run pull request jobs there.
+## Laptop deployment without registering a runner
 
-Add the repository Actions variable ENABLE_LOCAL_DEPLOY with value true. For a
-brand-new database also add the BOOKSTORE_POSTGRES_PASSWORD Actions secret; an
-existing cluster Secret is reused and is never overwritten. Push reviewed changes
-to master, then show build-and-test and deploy-local succeeding for the same SHA.
-No repository variable or runner is registered by merely editing local files.
-
-## Alternative local deployment watcher
-
-`python deploy_local.py` polls successful master push CI runs every two minutes.
-It clones the exact tested commit, checks its SHA, and runs that checkout's
-deployment script to build and deploy all application components. Keep the watcher
-terminal open. Its first deployment needs a pre-created database Secret; bootstrap
-the cluster once using scripts/deploy.py from your regular checkout first.
-
-After these changes are pushed, run the watcher to demonstrate:
+Start Docker Desktop Kubernetes. From the repository root in VS Code Command Prompt:
 
 ```cmd
-python deploy_local.py
+python scripts/init_env.py
+python scripts/setup_cluster.py
+python deploy_local.py --once
+python scripts/setup_monitoring.py
+python scripts/verify_demo.py --rolling --scaling
+scripts\start_demo.cmd
 ```
 
-Press Ctrl+C to stop. Running a watcher against a remote commit older than these
-changes does not deploy the new code. Do not claim end-to-end CI/CD evidence until
-the tested remote SHA and deployed images match.
+`--once` deploys the latest successful master push commit and exits. Without `--once`, the
+watcher polls every two minutes and automatically deploys new successful master pushes.
+It checks out the **exact tested SHA**, builds all application images with that SHA,
+preserves database volumes and existing credentials, waits for rollouts, verifies infrastructure,
+and tests checkout and rolling restart before writing `output/deployment.json`.
+The local ignored `.env` is used for a first deployment; its password is never written to evidence.
+A failed rollout or verification does not record a successful deployment. If public GitHub API
+rate limits are reached, optionally provide `GH_TOKEN` locally; never commit or display it.
+
+## Direct GitHub Actions deployment to the laptop
+
+In repository Settings > Actions > Runners, register a Windows x64 self-hosted runner on the
+laptop with label `campus-bookstore`. Follow GitHub's generated registration instructions.
+The account needs Docker Desktop Linux containers, kubectl, Python, Node/npm, Git and the
+Docker Desktop kubeconfig. Bootstrap the policy controller and resource metrics with
+`python scripts/setup_cluster.py`. Keep the runner online.
+
+Add the repository Actions variable `ENABLE_LOCAL_DEPLOY=true`. For a first deployment,
+add the Actions secret `BOOKSTORE_POSTGRES_PASSWORD`; an existing database Secret is reused.
+Push to master and show all three jobs succeeding for the same SHA. Only one laptop deployment
+method should run at a time. A skipped optional laptop job is not evidence of a laptop deployment.
+
+## Inspect deployed versions
+
+```cmd
+kubectl --context docker-desktop get deployments -n campus-bookstore -o wide
+kubectl --context docker-desktop get deployment storefront -n campus-bookstore -o jsonpath="{.metadata.annotations.bookstore/source-tag}"
+type output\deployment.json
+```
+
+Compare the full image tags with the successful Actions commit. The JSON report reflects
+its recorded deployment time; rerun verification after changing or restarting infrastructure.

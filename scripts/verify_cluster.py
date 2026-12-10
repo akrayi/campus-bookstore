@@ -1,4 +1,5 @@
 """Read-only infrastructure checks. Exits nonzero for an unenforced policy."""
+import argparse
 import json
 from pathlib import Path
 import subprocess
@@ -23,6 +24,11 @@ def probe(deployment, host, port, allowed):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--context', default='docker-desktop',
+                        choices=['docker-desktop', 'kind-campus-bookstore-ci'])
+    args = parser.parse_args()
+    KUBE[2] = args.context
     deployments = json.loads(out('get', 'deployments', '-n', 'campus-bookstore', '-o', 'json'))
     names = {d['metadata']['name'] for d in deployments['items']}
     assert {'storefront', 'product-service', 'order-service', 'orders-db'} <= names
@@ -44,9 +50,15 @@ def main():
     probe('order-service', 'product-service', 5001, True)
     probe('product-service', 'orders-db', 5432, False)
     probe('product-service', 'order-service', 5002, False)
-    hpa = json.loads(out('get', 'hpa', 'order-service-hpa', '-n', 'campus-bookstore', '-o', 'json'))
-    assert any(c['type'] == 'ScalingActive' and c['status'] == 'True'
-               for c in hpa['status']['conditions'])
+    deadline = time.monotonic() + 180
+    while True:
+        hpa = json.loads(out('get', 'hpa', 'order-service-hpa', '-n', 'campus-bookstore', '-o', 'json'))
+        if any(c['type'] == 'ScalingActive' and c['status'] == 'True'
+               for c in hpa.get('status', {}).get('conditions', [])):
+            break
+        if time.monotonic() >= deadline:
+            raise RuntimeError('HPA has no live CPU metrics after 180 seconds.')
+        time.sleep(5)
     print('PASS: HPA has live resource metrics')
 
 

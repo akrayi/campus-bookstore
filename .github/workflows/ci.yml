@@ -76,12 +76,48 @@ jobs:
         env:
           POSTGRES_PASSWORD: unused-for-cleanup
 
+  kubernetes-deployment:
+    needs: build-and-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.17.3
+      - name: Create an isolated local Kubernetes cluster
+        uses: helm/kind-action@v1
+        with:
+          version: v0.33.0
+          kubectl_version: v1.37.0
+          cluster_name: campus-bookstore-ci
+          wait: 120s
+      - name: Deploy and test Kubernetes, policies, rolling updates and HPA
+        run: python scripts/ci_kubernetes.py
+      - name: Save Kubernetes verification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kubernetes-verification
+          path: output/verification.json
+          if-no-files-found: warn
+      - name: Show Kubernetes diagnostics on failure
+        if: failure()
+        run: |
+          kubectl --context kind-campus-bookstore-ci get pods -A -o wide
+          kubectl --context kind-campus-bookstore-ci get events -A --sort-by=.lastTimestamp
+          kubectl --context kind-campus-bookstore-ci -n campus-bookstore logs -l app=order-service --tail=60
+          kubectl --context kind-campus-bookstore-ci -n kube-system logs -l k8s-app=kube-router --tail=60
+
   deploy-local:
     # Never execute fork pull requests on a laptop runner. Opt in after registration.
     if: >-
       github.event_name != 'pull_request' && github.ref == 'refs/heads/master' &&
       vars.ENABLE_LOCAL_DEPLOY == 'true'
-    needs: build-and-test
+    needs: [build-and-test, kubernetes-deployment]
     runs-on: [self-hosted, Windows, X64, campus-bookstore]
     timeout-minutes: 20
     concurrency:
@@ -100,3 +136,6 @@ jobs:
       - name: Verify networking, RBAC, availability and HPA
         shell: cmd
         run: python scripts/verify_cluster.py
+      - name: Test checkout and rolling update on the laptop
+        shell: cmd
+        run: python scripts/kubernetes_smoke.py --rolling

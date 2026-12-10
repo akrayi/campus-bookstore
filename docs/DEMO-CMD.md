@@ -26,6 +26,23 @@ setup_cluster installs kube-router firewall-only and preserves a working
 metrics-server. A fresh metrics-server uses local-only insecure kubelet TLS;
 reconsider that setting outside Docker Desktop. No cloud cluster is targeted.
 
+## Deploy the tested remote commit
+
+After the latest GitHub Actions run succeeds:
+
+```cmd
+python deploy_local.py --once
+python scripts/verify_demo.py --rolling --scaling
+```
+
+The verifier checks real checkout and PostgreSQL persistence, replaces Order Service pods
+using the rolling strategy, verifies both Prometheus API targets and request metrics,
+queries recent Loki logs, checks Grafana and its dashboard ConfigMap, and observes HPA
+scale-up. It writes current results to `output/verification.json`, including failures.
+It intentionally creates one verification product and order without deleting existing data.
+The deployment watcher records its tested SHA and successful deployment in
+`output/deployment.json`. Without `--once`, it continuously deploys new successful commits.
+
 ## Every demonstration
 
 ```cmd
