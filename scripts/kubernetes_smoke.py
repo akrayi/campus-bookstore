@@ -9,6 +9,7 @@ from pathlib import Path
 import socket
 import subprocess
 import time
+import threading
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
@@ -51,6 +52,43 @@ def request(base, path, payload=None):
         return json.load(response)
 
 
+def verify_continuous_receipt(base, path, expected, rollout, interval=0.25):
+    stop = threading.Event()
+    started = threading.Event()
+    errors = []
+    samples = []
+
+    def observe():
+        while not stop.is_set():
+            try:
+                saved = request(base, path)
+                if saved != expected:
+                    raise RuntimeError('Receipt contents changed during rollout')
+                samples.append(1)
+            except Exception as error:
+                errors.append(str(error))
+            finally:
+                started.set()
+            stop.wait(interval)
+
+    observer = threading.Thread(target=observe, daemon=True)
+    observer.start()
+    try:
+        if not started.wait(timeout=25):
+            raise RuntimeError('Receipt availability observer did not start')
+        if errors:
+            raise RuntimeError('Receipt unavailable before rollout: ' + errors[0])
+        rollout()
+    finally:
+        stop.set()
+        observer.join(timeout=25)
+    if observer.is_alive():
+        raise RuntimeError('Receipt observer did not finish')
+    if errors:
+        raise RuntimeError(f'Receipt availability failed during rollout ({len(errors)} errors): ' + errors[0])
+    return len(samples)
+
+
 def checkout(kube, rolling=False):
     def out(*args):
         return subprocess.check_output([*kube, '-n', 'campus-bookstore', *args], text=True).strip()
@@ -70,8 +108,13 @@ def checkout(kube, rolling=False):
         if rolling:
             old_pods = json.loads(out('get', 'pods', '-l', 'app=order-service', '-o', 'json'))
             old_uids = {p['metadata']['uid'] for p in old_pods['items']}
-            out('rollout', 'restart', 'deployment/order-service')
-            out('rollout', 'status', 'deployment/order-service', '--timeout=240s')
+            # Observe real customer receipt requests throughout replacement.
+            # A successful rollout alone does not prove the gateway stayed usable.
+            def rollout():
+                out('rollout', 'restart', 'deployment/order-service')
+                out('rollout', 'status', 'deployment/order-service', '--timeout=240s')
+            samples = verify_continuous_receipt(base, f'/api/orders/{order["order_id"]}', order, rollout)
+            print(f'PASS: {samples} receipt requests succeeded throughout rolling restart')
             new_pods = json.loads(out('get', 'pods', '-l', 'app=order-service', '-o', 'json'))
             ready_uids = {p['metadata']['uid'] for p in new_pods['items']
                           if not p['metadata'].get('deletionTimestamp')

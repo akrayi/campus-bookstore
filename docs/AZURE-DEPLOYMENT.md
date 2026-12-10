@@ -222,8 +222,9 @@ python3 scripts/verify_demo.py --context campus-bookstore-azure --rolling --scal
 This creates one clearly named verification product and order, checks the PostgreSQL row,
 verifies permitted and blocked network paths using real protocol responses, checks RBAC,
 confirms API metrics and recent Loki logs, observes Istio mutual TLS telemetry, checks Argo CD
-Synced/Healthy status, performs an Order Service rolling restart and observes actual HPA
-scale-up. Results and image versions go to ignored `output/verification.json`.
+Synced/Healthy status, performs an Order Service rolling restart while continuously checking receipt availability,
+and observes actual HPA scale-up. The Order pod drains for ten seconds before Gunicorn
+receives its shutdown signal, allowing endpoint/network updates to propagate. Results and image versions go to ignored `output/verification.json`.
 
 To demonstrate CD, change the storefront text or another application feature, commit and
 push to master. Show successful CI, new ACR image tags, the automated GitOps commit, and

@@ -195,6 +195,7 @@ spec:
       annotations:
         proxy.istio.io/config: '{"holdApplicationUntilProxyStarts":true}'
     spec:
+      terminationGracePeriodSeconds: 45
       automountServiceAccountToken: false
       securityContext:
         seccompProfile:
@@ -210,6 +211,13 @@ spec:
             capabilities:
               drop:
                 - ALL
+          lifecycle:
+            preStop:
+              exec:
+                command:
+                  - python
+                  - -c
+                  - import time; time.sleep(10)
           envFrom:
             - configMapRef:
                 name: order-service-config

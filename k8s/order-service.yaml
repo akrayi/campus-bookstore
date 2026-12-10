@@ -48,6 +48,7 @@ spec:
       labels:
         app: order-service
     spec:
+      terminationGracePeriodSeconds: 45
       automountServiceAccountToken: false
       securityContext:
         seccompProfile:
@@ -62,6 +63,13 @@ spec:
             allowPrivilegeEscalation: false
             capabilities:
               drop: [ALL]
+          lifecycle:
+            preStop:
+              exec:
+                command:
+                  - python
+                  - -c
+                  - "import time; time.sleep(10)"
           envFrom:
             - configMapRef:
                 name: order-service-config
