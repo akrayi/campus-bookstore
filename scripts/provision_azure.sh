@@ -91,11 +91,19 @@ ROLE_COUNT=$(az role assignment list --scope "$ACR_ID" --query "length([?princip
 if [[ "$ROLE_COUNT" == 0 ]]; then
   az role assignment create --assignee-object-id "$PRINCIPAL_ID" --assignee-principal-type ServicePrincipal --role AcrPush --scope "$ACR_ID" --output none
 fi
-if ! az identity federated-credential show -g "$RESOURCE_GROUP" --identity-name "$IDENTITY_NAME" -n github-master --output none 2>/dev/null; then
+# Match the actual immutable-ID subject issued by GitHub for this repository.
+GITHUB_OIDC_SUBJECT=${GITHUB_OIDC_SUBJECT:-repo:akrayi@217090538/campus-bookstore@1469396583:ref:refs/heads/master}
+EXISTING_SUBJECT=$(az identity federated-credential show -g "$RESOURCE_GROUP" --identity-name "$IDENTITY_NAME" \
+  -n github-master --query subject -o tsv 2>/dev/null || true)
+if [[ -z "$EXISTING_SUBJECT" ]]; then
   az identity federated-credential create -g "$RESOURCE_GROUP" --identity-name "$IDENTITY_NAME" -n github-master \
-    --issuer https://token.actions.githubusercontent.com --subject repo:akrayi/campus-bookstore:ref:refs/heads/master \
+    --issuer https://token.actions.githubusercontent.com --subject "$GITHUB_OIDC_SUBJECT" \
     --audiences api://AzureADTokenExchange --output none
+elif [[ "$EXISTING_SUBJECT" != "$GITHUB_OIDC_SUBJECT" ]]; then
+  az identity federated-credential update -g "$RESOURCE_GROUP" --identity-name "$IDENTITY_NAME" -n github-master \
+    --subject "$GITHUB_OIDC_SUBJECT" --output none
 fi
+
 mkdir -p output
 {
   printf 'export RESOURCE_GROUP=%q\n' "$RESOURCE_GROUP"
