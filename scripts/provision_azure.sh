@@ -37,7 +37,7 @@ if size in families:
         if name not in limits:
             raise SystemExit(f'Quota not reported for {name}; inspect subscription quota before retrying.')
         row=limits[name]
-        available=row['limit']-row['currentValue']
+        available=int(row['limit'])-int(row['currentValue'])
         if available < required:
             raise SystemExit(f"Not enough {row['name']['localizedValue']} quota: {available} available, {required} required. Choose a region/SKU with quota or request quota before retrying.")
 else:

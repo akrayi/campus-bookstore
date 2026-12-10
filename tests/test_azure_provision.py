@@ -28,8 +28,8 @@ esac
             fake.chmod(0o755)
             for name in ('kubectl','helm'):
                 p=folder/name;p.write_text('#!/bin/sh\nexit 0\n');p.chmod(0o755)
-            rows=[{'name':{'value':'cores','localizedValue':'Total Regional vCPUs'},'limit':total,'currentValue':0},
-                  {'name':{'value':'standardDSv3Family','localizedValue':'Standard DSv3 Family vCPUs'},'limit':family,'currentValue':0}]
+            rows=[{'name':{'value':'cores','localizedValue':'Total Regional vCPUs'},'limit':total,'currentValue':'0' if isinstance(total,str) else 0},
+                  {'name':{'value':'standardDSv3Family','localizedValue':'Standard DSv3 Family vCPUs'},'limit':family,'currentValue':'0' if isinstance(family,str) else 0}]
             log=folder/'calls.log'
             env={**os.environ,'PATH':str(folder)+os.pathsep+os.environ['PATH'],
                  'BOOKSTORE_AZ_TEST_LOG':str(log),'BOOKSTORE_TEST_QUOTA':json.dumps(rows),
@@ -43,6 +43,11 @@ esac
 
     def test_six_regional_and_four_family_cores_accept_one_demo_node(self):
         result,calls=self.run_case(6,4)
+        self.assertEqual(result.returncode,91,result.stderr)
+        self.assertIn('provider register',calls)
+
+    def test_string_quota_values_from_cloud_shell_are_accepted(self):
+        result,calls=self.run_case('6','4')
         self.assertEqual(result.returncode,91,result.stderr)
         self.assertIn('provider register',calls)
 
