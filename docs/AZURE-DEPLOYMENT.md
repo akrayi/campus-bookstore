@@ -53,23 +53,23 @@ credit and regional VM-family quota must be checked; a student subscription is n
 bash scripts/provision_azure.sh
 ```
 
-Defaults: Canada Central, resource group `campus-bookstore-azure-rg`, cluster
-`campus-bookstore-aks`, Free cluster-management tier, Basic ACR, and **two Standard_D4as_v5
-nodes**. The script uses two system nodes to follow current AKS guidance; this needs eight
-available regional and D-as-v5-family vCPUs. This is larger than a one-node cost example.
-It checks the default VM-family quota before creating billable resources. Azure still checks
-actual SKU availability during provisioning. If quota or SKU availability fails, select an
-available region/size before rerunning; do not keep creating extra clusters.
+Defaults: Canada East, resource group `campus-bookstore-azure-rg`, cluster
+`campus-bookstore-aks`, Free cluster-management tier, Basic ACR, and **one Standard_D4s_v3
+node (four vCPUs and 16 GB RAM)**. This is a single-node classroom demonstration, with no
+node-level high availability. It fits a regional quota of six and DSv3-family quota of four
+if no other VMs consume that quota. Production sizing requires additional nodes.
 
-Override the region and VM size explicitly if needed:
+The script checks regional and selected-family quota before creating billable resources.
+It supports the four-vCPU D4s_v3, D4s_v5 and D4as_v5 variants and checks the corresponding
+family rather than assuming all D-series sizes use the same quota. Azure still checks actual
+SKU availability during provisioning. If the region does not offer the selected size or
+subscription policy disallows it, select an eligible region before retrying.
+
+Override the defaults only after checking quota and SKU availability:
 
 ```bash
-LOCATION=canadaeast NODE_SIZE=Standard_D4s_v5 bash scripts/provision_azure.sh
+LOCATION=eastus NODE_SIZE=Standard_D4s_v3 NODE_COUNT=1 bash scripts/provision_azure.sh
 ```
-
-When changing the default VM size, inspect that VM family's quota as well as total regional
-vCPUs with `az vm list-usage -l canadaeast -o table`. The automatic family-specific check
-currently covers the default D4as_v5 size only.
 
 The script creates or reuses ACR/AKS, enables the managed Istio add-on and external gateway,
 connects AKS to ACR, prepares the database Secret, and configures a user-assigned managed
@@ -77,7 +77,8 @@ identity for GitHub OIDC. Existing credentials are reused. An existing orders PV
 its Secret stops setup rather than generating a replacement password.
 
 It writes **non-secret** environment settings to ignored `output/azure.env` and prints the
-GitHub variable values you need. Preserve that file in your Cloud Shell working directory.
+GitHub variable values you need. Cloud Shell can be ephemeral. If that file is lost, clone this repository again and run
+`bash scripts/connect_azure.sh` to recreate the non-secret settings from existing Azure resources.
 No database password, Azure access token or kubeconfig belongs in Git.
 
 ```bash
@@ -240,10 +241,14 @@ bash scripts/azure_power.sh status
 Stopping the cluster saves node compute charges. ACR, disks, public IP and applicable other
 resources continue to incur charges. Turning off the laptop does not stop Azure.
 
+If Cloud Shell has reset, clone this repository again and select the same subscription.
+The power helper can use the default resource-group/cluster names without the old file.
 Start at least an hour before the demonstration, leaving time to check recovery:
 
 ```bash
 bash scripts/azure_power.sh start
+bash scripts/connect_azure.sh
+source output/azure.env
 python3 scripts/verify_demo.py --context campus-bookstore-azure --rolling --scaling
 ```
 

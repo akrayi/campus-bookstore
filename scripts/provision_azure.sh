@@ -6,33 +6,43 @@ cd "$ROOT"
 for tool in az kubectl helm python3; do command -v "$tool" >/dev/null || { echo "Missing tool: $tool"; exit 1; }; done
 SUBSCRIPTION_ID=$(az account show --query id -o tsv)
 TENANT_ID=$(az account show --query tenantId -o tsv)
-LOCATION=${LOCATION:-canadacentral}
+LOCATION=${LOCATION:-canadaeast}
 RESOURCE_GROUP=${RESOURCE_GROUP:-campus-bookstore-azure-rg}
 AKS_NAME=${AKS_NAME:-campus-bookstore-aks}
 ACR_NAME=${ACR_NAME:-bookstore${SUBSCRIPTION_ID//-/}}
 ACR_NAME=${ACR_NAME:0:45}
 IDENTITY_NAME=${IDENTITY_NAME:-bookstore-github-publisher}
-NODE_SIZE=${NODE_SIZE:-Standard_D4as_v5}
-NODE_COUNT=${NODE_COUNT:-2}
-if ! [[ "$NODE_COUNT" =~ ^[0-9]+$ ]] || ((NODE_COUNT < 2)); then
-  echo 'Use at least two system nodes. Check the student subscription regional/family vCPU quota first.'; exit 1
+NODE_SIZE=${NODE_SIZE:-Standard_D4s_v3}
+NODE_COUNT=${NODE_COUNT:-1}
+if ! [[ "$NODE_COUNT" =~ ^[0-9]+$ ]] || ((NODE_COUNT < 1)); then
+  echo 'Use a positive node count and check regional/family vCPU quota first.'; exit 1
 fi
 printf 'Selected subscription: %s\nRegion: %s\nNode pool: %s x %s\n' "$SUBSCRIPTION_ID" "$LOCATION" "$NODE_COUNT" "$NODE_SIZE"
-az vm list-usage -l "$LOCATION" --query "[?name.value=='cores' || name.value=='standardDASv5Family'].{quota:name.localizedValue,used:currentValue,limit:limit}" -o table
+az vm list-usage -l "$LOCATION" --query "[?name.value=='cores' || name.value=='standardDSv3Family'].{quota:name.localizedValue,used:currentValue,limit:limit}" -o table
 # Quota checks run before creating billable resources. Azure also validates SKU availability.
 QUOTA_JSON=$(az vm list-usage -l "$LOCATION" -o json)
 export QUOTA_JSON NODE_COUNT NODE_SIZE
 python3 - <<'PY'
 import json, os
 rows=json.loads(os.environ['QUOTA_JSON'])
-# The default D4as_v5 uses four vCPUs. Other SKUs must be checked separately by the operator.
-if os.environ['NODE_SIZE']=='Standard_D4as_v5':
+# These supported four-vCPU lab sizes map to different subscription quotas.
+families={'Standard_D4s_v3':'standarddsv3family',
+          'Standard_D4s_v5':'standarddsv5family',
+          'Standard_D4as_v5':'standarddasv5family'}
+size=os.environ['NODE_SIZE']
+if size in families:
     required=int(os.environ['NODE_COUNT'])*4
-    for row in rows:
-        if row['name']['value'].lower() in ('cores','standarddasv5family'):
-            available=row['limit']-row['currentValue']
-            if available < required:
-                raise SystemExit(f"Not enough {row['name']['localizedValue']} quota: {available} available, {required} required. Choose a region/SKU with quota or request quota before retrying.")
+    limits={row['name']['value'].lower():row for row in rows}
+    for name in ('cores',families[size]):
+        if name not in limits:
+            raise SystemExit(f'Quota not reported for {name}; inspect subscription quota before retrying.')
+        row=limits[name]
+        available=row['limit']-row['currentValue']
+        if available < required:
+            raise SystemExit(f"Not enough {row['name']['localizedValue']} quota: {available} available, {required} required. Choose a region/SKU with quota or request quota before retrying.")
+else:
+    raise SystemExit('Choose a verified four-vCPU lab SKU: '+', '.join(families))
+
 PY
 unset QUOTA_JSON
 for provider in Microsoft.ContainerService Microsoft.ContainerRegistry Microsoft.ManagedIdentity Microsoft.Compute Microsoft.Network Microsoft.Storage; do

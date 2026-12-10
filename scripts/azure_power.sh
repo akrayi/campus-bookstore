@@ -3,8 +3,10 @@
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
-[[ -f output/azure.env ]] || { echo 'Missing output/azure.env; run the provisioning script or restore those non-secret settings.'; exit 1; }
-source output/azure.env
+if [[ -f output/azure.env ]]; then source output/azure.env; fi
+RESOURCE_GROUP=${RESOURCE_GROUP:-campus-bookstore-azure-rg}
+AKS_NAME=${AKS_NAME:-campus-bookstore-aks}
+AKS_CONTEXT=${AKS_CONTEXT:-campus-bookstore-azure}
 case "${1:-}" in
   stop) az aks stop -g "$RESOURCE_GROUP" -n "$AKS_NAME" --output none ;;
   start)
