@@ -48,6 +48,10 @@ function render({registry, tag, revision}) {
   for (const d of docs) {
     let wave='-1';
     if(d.kind==='Namespace'||d.kind==='StorageClass') wave='-3';
+    // WaitForFirstConsumer PVCs must be created with their consumer workload;
+    // placing them in an earlier healthy-only wave deadlocks Argo CD.
+    if(d.kind==='PersistentVolumeClaim') wave=d.metadata.name==='orders-db-data'?'0':'1';
+    if(d.kind==='HorizontalPodAutoscaler') wave='2';
     if(d.kind==='Deployment') wave=({ 'orders-db':'0','product-service':'1','order-service':'2',storefront:'3'})[d.metadata.name];
     if(['Gateway','VirtualService'].includes(d.kind)) wave='4';
     d.metadata.annotations={...(d.metadata.annotations||{}),'argocd.argoproj.io/sync-wave':wave};

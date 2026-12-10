@@ -15,6 +15,12 @@ for(const d of docs.filter(d=>d.kind==='Deployment')){
  if(d.metadata.name==='orders-db') assert.equal(pod.metadata.annotations['sidecar.istio.io/inject'],'false');
 }
 for(const pvc of docs.filter(d=>d.kind==='PersistentVolumeClaim')) assert.equal(pvc.spec.storageClassName,'bookstore-standard-ssd');
+for(const [claim,consumer] of [['orders-db-data','orders-db'],['product-data','product-service']])
+ assert.equal(get('PersistentVolumeClaim',claim).metadata.annotations['argocd.argoproj.io/sync-wave'],
+              get('Deployment',consumer).metadata.annotations['argocd.argoproj.io/sync-wave'],
+              'WaitForFirstConsumer storage must share a wave with its consumer');
+assert.equal(get('HorizontalPodAutoscaler','order-service-hpa').metadata.annotations['argocd.argoproj.io/sync-wave'],
+             get('Deployment','order-service').metadata.annotations['argocd.argoproj.io/sync-wave']);
 assert.equal(get('StorageClass','bookstore-standard-ssd').parameters.skuName,'StandardSSD_LRS');
 assert.equal(get('StorageClass','bookstore-standard-ssd').reclaimPolicy,'Retain');
 assert.equal(get('Gateway','bookstore-gateway').spec.selector.istio,'aks-istio-ingressgateway-external');
